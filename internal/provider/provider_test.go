@@ -17,4 +17,3 @@ func TestProviderSchema(t *testing.T) {
 		t.Fatal("provider schema must expose base_url")
 	}
 }
-
