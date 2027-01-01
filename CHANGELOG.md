@@ -1,0 +1,9 @@
+# Changelog
+
+## Unreleased
+
+- Added OpenTofu/Terraform Plugin Framework provider for Aeza API v2.
+- Added guarded service and IPv4 resources.
+- Added service inventory data source and lifecycle action resource.
+- Added async service creation polling and bilingual documentation.
+
