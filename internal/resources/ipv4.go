@@ -98,10 +98,23 @@ func (r *IPv4Resource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	}
 }
 func (r *IPv4Resource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var d IPv4Model
+	var d, old IPv4Model
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &d)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &old)...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	if !d.Domain.IsNull() && !d.Domain.IsUnknown() && d.Domain.ValueString() != old.Domain.ValueString() && d.Domain.ValueString() != "" {
+		if err := r.client.EditPTR(ctx, d.ServiceID.ValueInt64(), d.ID.ValueString(), d.Domain.ValueString()); err != nil {
+			resp.Diagnostics.AddError("Update Aeza IPv4 PTR failed", err.Error())
+			return
+		}
+	}
+	if d.MakeMain.ValueBool() && !old.MakeMain.ValueBool() {
+		if err := r.client.MakeMainIPv4(ctx, d.ServiceID.ValueInt64(), d.ID.ValueString()); err != nil {
+			resp.Diagnostics.AddError("Make Aeza IPv4 main failed", err.Error())
+			return
+		}
 	}
 	r.refresh(ctx, &d, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, d)...)

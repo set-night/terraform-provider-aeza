@@ -29,38 +29,60 @@ func NewClient(baseURL, apiKey string, timeout time.Duration) (*Client, error) {
 	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), APIKey: apiKey, HTTPClient: &http.Client{Timeout: timeout}}, nil
 }
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
-	var rdr io.Reader
+	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return err
 		}
-		rdr = bytes.NewReader(b)
+		payload = b
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+"/v2"+path, rdr)
-	if err != nil {
-		return err
+
+	maxAttempts := 1
+	if method == http.MethodGet {
+		maxAttempts = 3
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-API-KEY", c.APIKey)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := c.HTTPClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Aeza API %s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	if out != nil && len(b) > 0 {
-		if err := json.Unmarshal(b, out); err != nil {
-			return fmt.Errorf("decode Aeza API response: %w", err)
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+"/v2"+path, bytes.NewReader(payload))
+		if err != nil {
+			return err
 		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("X-API-KEY", c.APIKey)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := c.HTTPClient.Do(req)
+		if err != nil {
+			return err
+		}
+		responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		if readErr != nil {
+			return readErr
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			if out != nil && len(responseBody) > 0 {
+				if err := json.Unmarshal(responseBody, out); err != nil {
+					return fmt.Errorf("decode Aeza API response: %w", err)
+				}
+			}
+			return nil
+		}
+		if attempt < maxAttempts && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500) {
+			backoff := time.Duration(attempt*attempt) * 200 * time.Millisecond
+			timer := time.NewTimer(backoff)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+			continue
+		}
+		return fmt.Errorf("Aeza API %s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(responseBody)))
 	}
-	return nil
+	return fmt.Errorf("Aeza API %s %s: request attempts exhausted", method, path)
 }
 
 type Service struct {
@@ -81,9 +103,19 @@ type ServicesResponse struct {
 }
 
 func (c *Client) ListServices(ctx context.Context) (ServicesResponse, error) {
-	var r ServicesResponse
-	err := c.do(ctx, http.MethodGet, "/services?offset=0&limit=1000", nil, &r)
-	return r, err
+	const pageSize = 1000
+	var result ServicesResponse
+	for offset := 0; ; offset += pageSize {
+		var page ServicesResponse
+		if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/services?offset=%d&limit=%d", offset, pageSize), nil, &page); err != nil {
+			return result, err
+		}
+		result.Items = append(result.Items, page.Items...)
+		result.Total = page.Total
+		if len(page.Items) == 0 || (page.Total > 0 && len(result.Items) >= page.Total) {
+			return result, nil
+		}
+	}
 }
 func (c *Client) GetService(ctx context.Context, id int64) (Service, error) {
 	var r Service
@@ -198,7 +230,11 @@ func (c *Client) BuyIPv4(ctx context.Context, id int64, method, domain string) (
 	return r, err
 }
 func (c *Client) DeleteIPv4(ctx context.Context, id int64, key string) error {
-	return c.do(ctx, http.MethodDelete, "/services/"+strconv.FormatInt(id, 10)+"/networks/ipv4", map[string]any{"key": key}, nil)
+	numericKey, err := strconv.ParseInt(key, 10, 64)
+	if err != nil {
+		return fmt.Errorf("invalid Aeza IPv4 key %q: %w", key, err)
+	}
+	return c.do(ctx, http.MethodDelete, "/services/"+strconv.FormatInt(id, 10)+"/networks/ipv4", map[string]any{"key": numericKey}, nil)
 }
 func (c *Client) MakeMainIPv4(ctx context.Context, id int64, externalID string) error {
 	return c.do(ctx, http.MethodPost, "/services/"+strconv.FormatInt(id, 10)+"/networks/ipv4/"+url.PathEscape(externalID)+"/make-main", nil, nil)

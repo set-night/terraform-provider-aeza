@@ -6,4 +6,9 @@
 - Added guarded service and IPv4 resources.
 - Added service inventory data source and lifecycle action resource.
 - Added async service creation polling and bilingual documentation.
+- Retry idempotent GET requests on transient 429 and 5xx responses.
+- Paginate the service inventory instead of truncating it at 1000 records.
+- Encode the IPv4 deletion key using the numeric API contract.
+- Apply PTR changes and `make_main` transitions on IPv4 updates.
+- Added regression tests for retries, pagination and IPv4 request encoding.
 

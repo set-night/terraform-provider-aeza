@@ -2,9 +2,11 @@ package aeza
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -74,5 +76,92 @@ func TestResolveCreatedServicePollsUntilVisible(t *testing.T) {
 	}
 	if service.ID != 42 {
 		t.Fatalf("id = %d", service.ID)
+	}
+}
+
+func TestDeleteIPv4SendsNumericKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			t.Fatalf("method = %s", r.Method)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["key"] != float64(123) {
+			t.Fatalf("key = %#v, want numeric 123", body["key"])
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL+"/api", "secret", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteIPv4(context.Background(), 42, "123"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeleteIPv4RejectsNonNumericKey(t *testing.T) {
+	client, err := NewClient("https://example.test/api", "secret", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteIPv4(context.Background(), 42, "ip-1"); err == nil {
+		t.Fatal("expected non-numeric IPv4 key error")
+	}
+}
+
+func TestGetRetriesTransientFailures(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) < 3 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":42,"name":"node"}`))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL+"/api", "secret", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := client.GetService(context.Background(), 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.ID != 42 || calls.Load() != 3 {
+		t.Fatalf("service=%+v calls=%d", service, calls.Load())
+	}
+}
+
+func TestListServicesPaginates(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("offset") {
+		case "0":
+			_, _ = w.Write([]byte(`{"items":[{"id":1,"name":"one"}],"total":2}`))
+		case "1000":
+			_, _ = w.Write([]byte(`{"items":[{"id":2,"name":"two"}],"total":2}`))
+		default:
+			t.Fatalf("unexpected offset %q", r.URL.Query().Get("offset"))
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL+"/api", "secret", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	services, err := client.ListServices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if services.Total != 2 || len(services.Items) != 2 {
+		t.Fatalf("services=%+v", services)
 	}
 }
