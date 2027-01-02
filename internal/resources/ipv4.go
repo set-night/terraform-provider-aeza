@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/vpnmirror/terraform-provider-aeza/internal/aeza"
 	"strconv"
+	"strings"
 )
 
 type IPv4Model struct {
@@ -134,7 +135,18 @@ func (r *IPv4Resource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	}
 }
 func (r *IPv4Resource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	parts := strings.SplitN(req.ID, "/", 2)
+	if len(parts) != 2 {
+		resp.Diagnostics.AddAttributeError(path.Root("id"), "Invalid Aeza IPv4 import ID", "Use the format <service_id>/<ipv4_key>, for example 123456/789.")
+		return
+	}
+	serviceID, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || serviceID <= 0 || parts[1] == "" {
+		resp.Diagnostics.AddAttributeError(path.Root("id"), "Invalid Aeza IPv4 import ID", "The service ID must be a positive integer and the IPv4 key must be present.")
+		return
+	}
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), parts[1])...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("service_id"), serviceID)...)
 }
 
 var _ resource.Resource = &IPv4Resource{}

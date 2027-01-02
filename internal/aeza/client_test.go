@@ -139,6 +139,23 @@ func TestGetRetriesTransientFailures(t *testing.T) {
 	}
 }
 
+func TestNotFoundResponsePreservesStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"missing"}`))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL+"/api", "secret", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.GetService(context.Background(), 42)
+	if !IsNotFound(err) {
+		t.Fatalf("error = %v, want not-found API error", err)
+	}
+}
+
 func TestListServicesPaginates(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -163,5 +180,27 @@ func TestListServicesPaginates(t *testing.T) {
 	}
 	if services.Total != 2 || len(services.Items) != 2 {
 		t.Fatalf("services=%+v", services)
+	}
+}
+
+func TestListServicesStopsOnShortPageWithoutTotal(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[{"id":1,"name":"one"}]}`))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL+"/api", "secret", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	services, err := client.ListServices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 || len(services.Items) != 1 {
+		t.Fatalf("calls=%d services=%+v", calls.Load(), services)
 	}
 }

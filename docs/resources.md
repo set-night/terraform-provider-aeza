@@ -16,6 +16,8 @@ gateway, mask and Aeza allocation key. `make_main` can switch the main address.
 `allow_destroy` defaults to `false` because deleting the allocation can charge
 the account.
 
+Import IDs use the format `<service_id>/<ipv4_key>`, for example `123456/789`.
+
 ## `aeza_service_action`
 
 Runs one explicit `resume`, `suspend` or `restart` action. Give each action a

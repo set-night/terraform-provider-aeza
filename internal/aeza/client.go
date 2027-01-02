@@ -18,6 +18,22 @@ type Client struct {
 	HTTPClient      *http.Client
 }
 
+type APIError struct {
+	Method     string
+	Path       string
+	StatusCode int
+	Body       string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("Aeza API %s %s: HTTP %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
+}
+
+func IsNotFound(err error) bool {
+	apiErr, ok := err.(*APIError)
+	return ok && apiErr.StatusCode == http.StatusNotFound
+}
+
 func NewClient(baseURL, apiKey string, timeout time.Duration) (*Client, error) {
 	if strings.TrimSpace(apiKey) == "" {
 		return nil, fmt.Errorf("Aeza API key is required")
@@ -80,7 +96,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 			}
 			continue
 		}
-		return fmt.Errorf("Aeza API %s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(responseBody)))
+		return &APIError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(responseBody))}
 	}
 	return fmt.Errorf("Aeza API %s %s: request attempts exhausted", method, path)
 }
@@ -112,7 +128,7 @@ func (c *Client) ListServices(ctx context.Context) (ServicesResponse, error) {
 		}
 		result.Items = append(result.Items, page.Items...)
 		result.Total = page.Total
-		if len(page.Items) == 0 || (page.Total > 0 && len(result.Items) >= page.Total) {
+		if len(page.Items) == 0 || (page.Total > 0 && len(result.Items) >= page.Total) || (page.Total <= 0 && len(page.Items) < pageSize) {
 			return result, nil
 		}
 	}

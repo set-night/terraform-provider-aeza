@@ -27,6 +27,17 @@ tofu import aeza_service.node 123456
 Set `allow_destroy = false` in the imported configuration. The provider refuses
 to delete a paid service until the flag is explicitly changed to `true`.
 
+## Import an existing IPv4
+
+Use the service ID and Aeza IPv4 key separated by `/`.
+
+```shell
+tofu import aeza_ipv4.ingress 123456/789
+```
+
+The provider uses the service ID to read the address inventory and the IPv4 key
+to select the imported allocation.
+
 ## List services
 
 ```hcl
