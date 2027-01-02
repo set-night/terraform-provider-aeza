@@ -58,7 +58,12 @@ func (r *IPv4Resource) Create(ctx context.Context, req resource.CreateRequest, r
 		resp.Diagnostics.AddError("Buy Aeza IPv4 failed", "API response did not contain an IPv4 identifier")
 		return
 	}
-	r.refresh(ctx, &d, &resp.Diagnostics)
+	if !r.refresh(ctx, &d, &resp.Diagnostics) {
+		if !resp.Diagnostics.HasError() {
+			resp.Diagnostics.AddError("Buy Aeza IPv4 failed", "The allocated IPv4 was not visible in the service inventory.")
+		}
+		return
+	}
 	if d.MakeMain.ValueBool() {
 		if err := r.client.MakeMainIPv4(ctx, d.ServiceID.ValueInt64(), d.ID.ValueString()); err != nil {
 			resp.Diagnostics.AddError("Make Aeza IPv4 main failed", err.Error())
@@ -67,11 +72,11 @@ func (r *IPv4Resource) Create(ctx context.Context, req resource.CreateRequest, r
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, d)...)
 }
-func (r *IPv4Resource) refresh(ctx context.Context, d *IPv4Model, diags *diag.Diagnostics) {
+func (r *IPv4Resource) refresh(ctx context.Context, d *IPv4Model, diags *diag.Diagnostics) bool {
 	list, err := r.client.ListIPv4(ctx, d.ServiceID.ValueInt64())
 	if err != nil {
 		diags.AddError("Read Aeza IPv4 failed", err.Error())
-		return
+		return false
 	}
 	for _, ip := range list.Items {
 		if ip.Key == d.ID.ValueString() || ip.Value == d.Address.ValueString() {
@@ -82,10 +87,10 @@ func (r *IPv4Resource) refresh(ctx context.Context, d *IPv4Model, diags *diag.Di
 			if ip.Domain != "" {
 				d.Domain = types.StringValue(ip.Domain)
 			}
-			return
+			return true
 		}
 	}
-	diags.AddError("IPv4 not found", "Aeza no longer returns the IPv4 attached to this service")
+	return false
 }
 func (r *IPv4Resource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var d IPv4Model
@@ -93,10 +98,13 @@ func (r *IPv4Resource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	r.refresh(ctx, &d, &resp.Diagnostics)
-	if !resp.Diagnostics.HasError() {
-		resp.Diagnostics.Append(resp.State.Set(ctx, d)...)
+	if !r.refresh(ctx, &d, &resp.Diagnostics) {
+		if !resp.Diagnostics.HasError() {
+			resp.State.RemoveResource(ctx)
+		}
+		return
 	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, d)...)
 }
 func (r *IPv4Resource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var d, old IPv4Model
@@ -117,7 +125,12 @@ func (r *IPv4Resource) Update(ctx context.Context, req resource.UpdateRequest, r
 			return
 		}
 	}
-	r.refresh(ctx, &d, &resp.Diagnostics)
+	if !r.refresh(ctx, &d, &resp.Diagnostics) {
+		if !resp.Diagnostics.HasError() {
+			resp.Diagnostics.AddError("Update Aeza IPv4 failed", "The IPv4 allocation disappeared before Terraform could read it.")
+		}
+		return
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, d)...)
 }
 func (r *IPv4Resource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -131,6 +144,9 @@ func (r *IPv4Resource) Delete(ctx context.Context, req resource.DeleteRequest, r
 		return
 	}
 	if err := r.client.DeleteIPv4(ctx, d.ServiceID.ValueInt64(), d.ID.ValueString()); err != nil {
+		if aeza.IsNotFound(err) {
+			return
+		}
 		resp.Diagnostics.AddError("Delete Aeza IPv4 failed", err.Error())
 	}
 }

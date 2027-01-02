@@ -14,4 +14,6 @@
 - Stop inventory pagination safely when an API response omits `total`.
 - Support importing IPv4 allocations with `<service_id>/<ipv4_key>` IDs.
 - Preserve structured HTTP status information for future resource not-found handling.
+- Remove externally deleted services and IPv4 allocations from Terraform state during refresh.
+- Treat already absent paid resources as successful deletes.
 

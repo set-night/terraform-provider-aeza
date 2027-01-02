@@ -83,7 +83,12 @@ func (r *Service) Create(ctx context.Context, req resource.CreateRequest, resp *
 		return
 	}
 	d.ID = types.StringValue(strconv.FormatInt(service.ID, 10))
-	r.readInto(ctx, &d, &resp.Diagnostics)
+	if !r.readInto(ctx, &d, &resp.Diagnostics) {
+		if !resp.Diagnostics.HasError() {
+			resp.Diagnostics.AddError("Create Aeza service did not reach a stable state", "The service disappeared before Terraform could read it.")
+		}
+		return
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, d)...)
 }
 func extractID(v map[string]any) int64 {
@@ -105,22 +110,27 @@ func (r *Service) Read(ctx context.Context, req resource.ReadRequest, resp *reso
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	r.readInto(ctx, &d, &resp.Diagnostics)
-	if resp.Diagnostics.HasError() {
+	if !r.readInto(ctx, &d, &resp.Diagnostics) {
+		if !resp.Diagnostics.HasError() {
+			resp.State.RemoveResource(ctx)
+		}
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, d)...)
 }
-func (r *Service) readInto(ctx context.Context, d *ServiceModel, diags *diag.Diagnostics) {
+func (r *Service) readInto(ctx context.Context, d *ServiceModel, diags *diag.Diagnostics) bool {
 	id, err := strconv.ParseInt(d.ID.ValueString(), 10, 64)
 	if err != nil {
 		diags.AddError("Invalid service id", err.Error())
-		return
+		return false
 	}
 	s, err := r.client.GetService(ctx, id)
 	if err != nil {
+		if aeza.IsNotFound(err) {
+			return false
+		}
 		diags.AddError("Read Aeza service failed", err.Error())
-		return
+		return false
 	}
 	d.ID = types.StringValue(strconv.FormatInt(s.ID, 10))
 	d.Name = types.StringValue(s.Name)
@@ -130,6 +140,7 @@ func (r *Service) readInto(ctx context.Context, d *ServiceModel, diags *diag.Dia
 	d.AutoProlong = types.BoolValue(s.AutoProlong)
 	d.CreatedAt = types.StringValue(s.CreatedAt)
 	d.ExpiresAt = types.StringValue(s.ExpiresAt)
+	return true
 }
 func (r *Service) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var d, old ServiceModel
@@ -148,7 +159,12 @@ func (r *Service) Update(ctx context.Context, req resource.UpdateRequest, resp *
 		resp.Diagnostics.AddError("Update Aeza service failed", err.Error())
 		return
 	}
-	r.readInto(ctx, &d, &resp.Diagnostics)
+	if !r.readInto(ctx, &d, &resp.Diagnostics) {
+		if !resp.Diagnostics.HasError() {
+			resp.Diagnostics.AddError("Update Aeza service failed", "The service disappeared before Terraform could read it.")
+		}
+		return
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, d)...)
 }
 func (r *Service) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -167,6 +183,9 @@ func (r *Service) Delete(ctx context.Context, req resource.DeleteRequest, resp *
 		return
 	}
 	if err := r.client.DeleteService(ctx, id); err != nil {
+		if aeza.IsNotFound(err) {
+			return
+		}
 		resp.Diagnostics.AddError("Delete Aeza service failed", err.Error())
 		return
 	}
