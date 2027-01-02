@@ -29,7 +29,7 @@ archives:
       {{ .ProjectName }}_{{ .Version }}_{{ title .Os }}_{{ .Arch }}
 
 checksum:
-  name_template: checksums.txt
+  name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
 
 changelog:
   sort: asc
