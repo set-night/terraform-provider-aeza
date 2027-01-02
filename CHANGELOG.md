@@ -16,4 +16,5 @@
 - Preserve structured HTTP status information for future resource not-found handling.
 - Remove externally deleted services and IPv4 allocations from Terraform state during refresh.
 - Treat already absent paid resources as successful deletes.
+- Publish Registry-compatible archives, versioned binaries and manifest metadata.
 

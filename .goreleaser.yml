@@ -9,8 +9,10 @@ before:
 
 builds:
   - id: provider
+    env:
+      - CGO_ENABLED=0
     main: .
-    binary: terraform-provider-aeza
+    binary: "{{ .ProjectName }}_v{{ .Version }}"
     flags:
       - -trimpath
     ldflags:
@@ -26,10 +28,19 @@ builds:
 archives:
   - formats: [zip]
     name_template: >-
-      {{ .ProjectName }}_{{ .Version }}_{{ title .Os }}_{{ .Arch }}
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
 
 checksum:
   name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
+  algorithm: sha256
+  extra_files:
+    - glob: terraform-registry-manifest.json
+      name_template: "{{ .ProjectName }}_{{ .Version }}_manifest.json"
+
+release:
+  extra_files:
+    - glob: terraform-registry-manifest.json
+      name_template: "{{ .ProjectName }}_{{ .Version }}_manifest.json"
 
 changelog:
   sort: asc
